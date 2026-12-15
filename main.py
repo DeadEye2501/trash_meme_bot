@@ -191,7 +191,7 @@ async def _handle_match(bot, update, spec):
         title, content = await spec.func(update.message.text, update.message.from_user)
     except Exception as e:
         if spec.auth_exc and isinstance(e, spec.auth_exc):
-            logger.info("%s - контент требует авторизации", spec.label)
+            logger.info("%s - контент требует авторизации: %s", spec.label, e)
             await _safe_send(bot, chat_id, spec.auth_msg, disable_web_page_preview=True)
             return
         logger.error("ОШИБКА обработки %s: %s", spec.label, e, exc_info=True)

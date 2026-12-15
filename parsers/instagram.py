@@ -119,20 +119,20 @@ def _media_info(loader, media_id, shortcode):
         "X-IG-App-ID": _IG_APP_ID,
         "X-CSRFToken": _csrf_token(cookies),
         "X-Requested-With": "XMLHttpRequest",
+        "Sec-Fetch-Site": "same-origin",
         "Referer": f"https://www.instagram.com/p/{shortcode}/",
         "Accept": "*/*",
     }
     url = f"https://www.instagram.com/api/v1/media/{media_id}/info/"
-    r = requests.get(url, headers=headers, cookies=cookies, timeout=30)
-    if r.status_code in (401, 403):
-        raise InstagramAuthRequired(f"Instagram отклонил запрос ({r.status_code})")
-    # При недействительной сессии IG не отдаёт 401, а редиректит (200) на HTML-страницу
-    # логина. Ловим это до r.json(), иначе падаем с «Expecting value: line 1 column 1».
-    if "/accounts/login" in r.url or "application/json" not in r.headers.get("content-type", ""):
+    r = requests.get(url, headers=headers, cookies=cookies, timeout=30, allow_redirects=False)
+    if r.is_redirect or r.status_code in (401, 403):
         raise InstagramAuthRequired(
-            "Instagram вернул страницу логина — сессия недействительна, переимпортируй её"
+            f"Instagram отклонил запрос ({r.status_code}) — сессия недействительна, переимпортируй её"
         )
     r.raise_for_status()
+    content_type = r.headers.get("content-type", "")
+    if "application/json" not in content_type:
+        raise ValueError(f"Instagram вернул {content_type} вместо JSON — похоже, изменился его API")
     items = (r.json() or {}).get("items") or []
     if not items:
         raise ValueError("Instagram не вернул данные поста (удалён или приватный)")
