@@ -1,11 +1,11 @@
 import asyncio
-import math
 import os
 import re
 
 import requests
 
 from parsers.common import build_http_headers, generate_title, logger
+from parsers.twitter_signature import build_signed_params
 
 
 PARSE_X = bool(int(os.getenv('PARSE_X', '0')))
@@ -13,31 +13,13 @@ X_REGEX = r"(https?://)?(www\.|mobile\.)?(twitter\.com|x\.com)/\S*?status/\d+"
 
 _STATUS_ID_REGEX = re.compile(r"(?:twitter\.com|x\.com)/\S*?status/(\d+)", re.IGNORECASE)
 _SYNDICATION_URL = "https://cdn.syndication.twimg.com/tweet-result"
+# The endpoint answers 403 to requests that do not come from the embed widget.
+_WIDGET_ORIGIN = "https://platform.twitter.com"
 
 # Telegram bot API caps uploads at ~50 MB; keep a margin for the chosen variant.
 _VIDEO_SIZE_CAP = 45 * 1024 * 1024
 _DEFAULT_UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
                "(KHTML, like Gecko) Chrome/127.0.0.0 Safari/537.36")
-
-
-def _syndication_token(tweet_id):
-    """Reproduce the token the embed widget derives from the tweet id."""
-    x = (int(tweet_id) / 1e15) * math.pi
-    digits = "0123456789abcdefghijklmnopqrstuvwxyz"
-    whole = int(x)
-    frac = x - whole
-    out = ""
-    while whole > 0:
-        out = digits[whole % 36] + out
-        whole //= 36
-    token = out or "0"
-    token += "."
-    for _ in range(20):
-        frac *= 36
-        d = int(frac)
-        token += digits[d]
-        frac -= d
-    return re.sub(r"(0+|\.)", "", token)
 
 
 def _pick_video_url(media):
@@ -68,8 +50,8 @@ def _get_x_content_sync(url, user):
     tweet_id = match.group(1)
     logger.debug("Get x tweet id %s", tweet_id)
 
-    headers = {'User-Agent': _DEFAULT_UA, **build_http_headers()}
-    params = {'id': tweet_id, 'token': _syndication_token(tweet_id), 'lang': 'en'}
+    headers = {'User-Agent': _DEFAULT_UA, **build_http_headers(), 'Origin': _WIDGET_ORIGIN}
+    params = {**build_signed_params(tweet_id), 'lang': 'en'}
     response = requests.get(_SYNDICATION_URL, params=params, headers=headers, timeout=30)
     if response.status_code in (400, 404):
         raise ValueError("Твит не найден, удалён или скрыт")
